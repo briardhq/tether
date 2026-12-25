@@ -27,7 +27,7 @@
           # Keyed on what the code IMPORTS, not on what go.mod lists: buildGoModule vendors
           # reached packages only, so this moves when a new import first reaches a module
           # go.sum already carried -- with go.mod and go.sum both untouched.
-          vendorHash = "sha256-1FPPjl+TWBzNOSWYk3+dG2omWNViJnGTtTY93qKvbkg=";
+          vendorHash = "sha256-yBGhUKnxBsALh7PRDDSUu5gYNIDbrd86Q2c9bzBO1js=";
 
           # ⚠️ **Static, and explicitly so.** A plain `go build` does not produce one: Go leaves
           # cgo on wherever the host has a C compiler, so `net` pulls in `runtime/cgo` and the

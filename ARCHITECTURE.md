@@ -192,9 +192,7 @@ specific one; else each interface announces its own, which is what follows a NIC
 
 **With `interface` set, the advert is on that interface and no other**: announced there, and
 answered there when a client asks. An answer on another network would be worse than none, because
-zigbee2mqtt takes the first responder and would leave with a coordinator it cannot reach. ⚠️ On
-Windows the packets may leave by another interface than the one named: the library picks it per
-packet in a way Windows ignores.
+zigbee2mqtt takes the first responder and would leave with a coordinator it cannot reach.
 
 **A clash is warned about, not prevented.** Before announcing, tether browses for other
 coordinators and logs them, then advertises anyway: refusing would make the innocent install
@@ -388,9 +386,10 @@ library configured to touch no modem bit. Its errors need translating: `PortErro
 `Unwrap`, and reports "closed by us" and "unplugged" alike, so the device layer tracks which it was.
 
 **mDNS: `github.com/briardhq/dnssd`**, a fork of `github.com/brutella/dnssd` (MIT) that exists only
-to carry one fix until upstream has it: v1.2.14, plus a commit that stops a service registered on
-some interfaces from being answered for on the others, under a renamed module path. The library was
-chosen for two properties: it **re-resolves addresses per
+to carry two fixes until upstream has them: v1.2.14 under a renamed module path, plus a commit that
+stops a service registered on some interfaces from being answered for on the others, and one that
+sends each packet by the interface it is for on Windows, where upstream sends them all by whichever
+one the system picks. The library was chosen for two properties: it **re-resolves addresses per
 interface at announce time**, so a tether started before the network is up is not stuck with a
 stale address; and it **sends a goodbye**, which is what makes withdrawal immediate. Its caveats:
 
