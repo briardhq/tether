@@ -190,6 +190,12 @@ refused rather than silently altered.
 specific one; else each interface announces its own, which is what follows a NIC coming up later.
 **Never loopback** — off Linux, tether picks the interfaces itself to ensure it.
 
+**With `interface` set, the advert is on that interface and no other**: announced there, and
+answered there when a client asks. An answer on another network would be worse than none, because
+zigbee2mqtt takes the first responder and would leave with a coordinator it cannot reach. ⚠️ On
+Windows the packets may leave by another interface than the one named: the library picks it per
+packet in a way Windows ignores.
+
 **A clash is warned about, not prevented.** Before announcing, tether browses for other
 coordinators and logs them, then advertises anyway: refusing would make the innocent install
 invisible, the very outcome the refusal meant to avoid. **Two advertising coordinators on one LAN
@@ -280,13 +286,14 @@ going through tether, and a wrapper would couple tether to every flasher's relea
 service cannot be shadowed by a dotfile. No file is the normal install; tether logs which file it
 read, or that every default applies.
 
-Seven keys. Six are *deployment wiring*; `advertise` is the one behavioural key, because the second
+Eight keys. Seven are *deployment wiring*; `advertise` is the one behavioural key, because the second
 coordinator on a LAN needs a way to stay quiet.
 
 | key | absent means | set it to |
 | --- | --- | --- |
 | `device` | **find it** | pick between two adapters, or a stick the table does not carry |
-| `listen` | `:6638`, ZHA's legacy zeroconf port | move the port, or bind one interface |
+| `listen` | `:6638`, ZHA's legacy zeroconf port | move the port, or bind one address |
+| `interface` | all of them | serve and advertise on one network interface, by name, whatever address it holds |
 | `radio` | read it off the adapter | an unknown stick, or one reflashed into another family (radio type only; a known stick keeps its row's baud and flow control) |
 | `baud` | the family table's | a bench experiment |
 | `instance` | derive it | your own name for the coordinator |
@@ -301,6 +308,16 @@ The rules:
 - **Everything is validated at startup**, so a bad family name fails once instead of looking like a
   dongle not yet plugged in forever. The port must be a number, not a `/etc/services` name.
 - **Keys may be added, never renamed or repurposed** — another program writes this file.
+
+**A named `interface` is waited for like an adapter.** Until it is up and holds an address, nothing
+is served and the card says why; when it goes, or comes back as a new one by the same name, the
+client is closed and tether starts over. A listener bound to an interface cannot notice that
+itself, so tether looks every five seconds. Losing only its address or its link does not count:
+the binding still holds, and a connection can outlast that. On Linux the kernel refuses every
+connection that arrives elsewhere, which takes `CAP_NET_RAW` before kernel 5.7; it also refuses the
+machine itself, whose own connections arrive on loopback. Windows cannot bind a listener to an
+interface, so there the key limits the advert only. It cannot be combined with an address in
+`listen`.
 
 **Serving is a verb: `briard-tether run`.** A bare `briard-tether` prints help to stderr and exits
 1, so starting a radio forwarder — the one action with a side effect on somebody's house — is never
@@ -370,7 +387,10 @@ INV 7 rests on — tether opens the tty itself first, clears the flag, then hand
 library configured to touch no modem bit. Its errors need translating: `PortError` does not
 `Unwrap`, and reports "closed by us" and "unplugged" alike, so the device layer tracks which it was.
 
-**mDNS: `github.com/brutella/dnssd`** (MIT), for two properties: it **re-resolves addresses per
+**mDNS: `github.com/briardhq/dnssd`**, a fork of `github.com/brutella/dnssd` (MIT) that exists only
+to carry one fix until upstream has it: v1.2.14, plus a commit that stops a service registered on
+some interfaces from being answered for on the others, under a renamed module path. The library was
+chosen for two properties: it **re-resolves addresses per
 interface at announce time**, so a tether started before the network is up is not stuck with a
 stale address; and it **sends a goodbye**, which is what makes withdrawal immediate. Its caveats:
 

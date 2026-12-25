@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net"
@@ -17,15 +18,23 @@ import (
 // surface as a closed connection on our side too, in the same window they use.
 const keepaliveIdle = 15 * time.Second
 
-// Listen opens the listener. It is a separate call from Serve so that startup order is the
-// caller's to get right: the device must be open, configured and drained before this runs,
-// because a client's first byte must never race port setup (INV 2).
-func Listen(addr string) (net.Listener, error) {
-	ln, err := net.Listen("tcp", addr)
+// Listen opens the listener, on one network interface when iface names it and on all of them
+// when it is empty. It is a separate call from Serve so that startup order is the caller's to
+// get right: the device must be open, configured and drained before this runs, because a
+// client's first byte must never race port setup (INV 2).
+func Listen(addr, iface string) (net.Listener, error) {
+	var lc net.ListenConfig
+	on := ""
+	if iface != "" {
+		lc.Control = bindTo(iface)
+		on = fmt.Sprintf(" for the network interface %q", iface)
+	}
+	// Listening waits on nothing a context could cut short.
+	ln, err := lc.Listen(context.Background(), "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("listening on %s: %w", addr, err)
 	}
-	log.Printf("server: listening on %s", ln.Addr())
+	log.Printf("server: listening on %s%s", ln.Addr(), on)
 	return ln, nil
 }
 

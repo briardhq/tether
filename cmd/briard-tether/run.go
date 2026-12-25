@@ -36,6 +36,10 @@ type Options struct {
 	// Listen is the TCP address for clients, host:port.
 	Listen string
 
+	// Interface is the one network interface to serve and advertise on, by name. Empty is all
+	// of them.
+	Interface string
+
 	// Radio names the family instead of asking the USB layer. Empty reads the adapter's
 	// descriptors, which is the normal case and the one that needs no configuration at all.
 	Radio family.Radio
@@ -152,6 +156,10 @@ type target struct {
 	// second-best answer to "what is this", and the only one for a stick the table does not
 	// name — see adapterLabel.
 	usb family.Device
+
+	// iface is the index of the configured network interface when the device was opened, which
+	// is what tells it from another one made later under the same name. Zero with none named.
+	iface int
 }
 
 // locate answers that question from scratch, every time it is asked, and asking it again is how
@@ -277,6 +285,63 @@ func withBaud(params family.Params, baud int) family.Params {
 	return params
 }
 
+// findInterface looks a network interface up by name: its index, zero when there is none, and
+// whether a client could reach tether there — it is up and holds an address other machines can
+// use. A link-local address alone does not count, because an interface has one before it has been
+// given its own, and an advert sent in between carries nothing a client can dial.
+//
+// It is a variable so that a test can make an interface appear and be replaced without the
+// privilege that takes.
+var findInterface = func(name string) (index int, usable bool, err error) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return 0, false, err
+	}
+	for _, iface := range ifaces {
+		if iface.Name != name {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			return iface.Index, false, err
+		}
+		for _, addr := range addrs {
+			if n, ok := addr.(*net.IPNet); ok && !n.IP.IsLinkLocalUnicast() {
+				return iface.Index, iface.Flags&net.FlagUp != 0, nil
+			}
+		}
+		return iface.Index, false, nil
+	}
+	return 0, false, nil
+}
+
+// usableInterface is the index of the configured network interface, or why tether cannot serve
+// on it yet. With none configured there is nothing to wait for.
+func usableInterface(name string) (int, error) {
+	if name == "" {
+		return 0, nil
+	}
+	index, usable, err := findInterface(name)
+	switch {
+	case err != nil:
+		return 0, fmt.Errorf("reading the network interface %q: %w", name, err)
+	case index == 0:
+		return 0, fmt.Errorf("there is no network interface %q yet", name)
+	case !usable:
+		return 0, fmt.Errorf("the network interface %q is not up with an address yet", name)
+	}
+	return index, nil
+}
+
+// interfaceReplaced says whether the interface tether is bound to is gone, or is another one by
+// the same name. Not being able to tell is not a yes: acting on it closes a client. An interface
+// that only went down or lost its address is still the one the listener is bound to, and a
+// connection can outlast that.
+func interfaceReplaced(name string, index int) bool {
+	now, _, err := findInterface(name)
+	return err == nil && now != index
+}
+
 // hold keeps a device open for as long as one is there and finds it again when it is not —
 // surviving an unplug and a replug without a restart, and without the radio being touched by
 // any of it (INV 1).
@@ -316,28 +381,34 @@ func hold(ctx context.Context, opts Options, p *pipe.Pipe, m *management.Monitor
 		if ctx.Err() != nil {
 			return nil
 		}
-		log.Printf("tether: no device — the client is closed and the advert withdrawn; " +
-			"looking for the adapter again until it comes back")
+		log.Printf("tether: not serving — the client is closed and the advert withdrawn; " +
+			"serving again as soon as everything it needs is back")
 	}
 }
 
 // open finds a device and opens it, retrying until it does. Every failure is worth retrying: no
 // adapter attached yet (the boot-order race), two attached and tether refusing to pick, one
-// still enumerating, another process that has not let go. Staying up through all of them is the
-// point — the alternative is a tether that needs a human to restart it after a dongle is
-// plugged back in, and the whole reason for detecting one is that nobody should have to.
+// still enumerating, another process that has not let go, a configured network interface that
+// something else has yet to make. Staying up through all of them is the point — the alternative
+// is a tether that needs a human to restart it after a dongle is plugged back in, and the whole
+// reason for detecting one is that nobody should have to.
 func open(ctx context.Context, opts Options, m *management.Monitor) (*device.Port, target, error) {
 	var lastLog time.Time
 	for attempt := 1; ; attempt++ {
 		m.CountOpenAttempt()
 
-		at, err := locate(opts)
+		index, err := usableInterface(opts.Interface)
+		var at target
+		if err == nil {
+			at, err = locate(opts)
+		}
 		if err == nil {
 			var port *device.Port
 			if port, err = device.Open(at.path, at.params); err == nil {
 				if at.name != "" {
 					log.Printf("device: %s is a %s", at.path, at.name)
 				}
+				at.iface = index
 				return port, at, nil
 			}
 			err = fmt.Errorf("cannot open %s: %w", at.path, err)
@@ -347,7 +418,7 @@ func open(ctx context.Context, opts Options, m *management.Monitor) (*device.Por
 		// current, the log is read in sequence and must stay legible through a long outage.
 		m.NoDevice(err.Error())
 		if sayAgain(&lastLog) {
-			log.Printf("device: %v; retrying — tether stays up, and starts serving the moment "+
+			log.Printf("tether: %v; retrying — tether stays up, and starts serving the moment "+
 				"this resolves", err)
 		}
 		if err := pause(ctx, retryDelay(attempt)); err != nil {
@@ -357,7 +428,8 @@ func open(ctx context.Context, opts Options, m *management.Monitor) (*device.Por
 }
 
 // generation serves one device, from open port to device failure. It returns nil when the
-// device went away — go round again — and an error only for something a retry cannot fix.
+// device went away, or the network interface it was to be served on did — go round again — and
+// an error only for something a retry cannot fix.
 //
 // The listener and the advert live and die with the device, and that is not tidiness. INV 2
 // says the port is open, configured and drained before the listener accepts; the same rule
@@ -369,8 +441,15 @@ func generation(ctx context.Context, opts Options, at target, p *pipe.Pipe, port
 	// Serve is shaped to make it the only way round that compiles into sense.
 	served := p.Serve(port)
 
-	ln, err := server.Listen(opts.Listen)
+	ln, err := server.Listen(opts.Listen, opts.Interface)
 	if err != nil {
+		if opts.Interface != "" && interfaceReplaced(opts.Interface, at.iface) {
+			// It went between being found and being bound, which is an absence and not a
+			// mistake in the config.
+			_ = port.Close()
+			<-served
+			return nil
+		}
 		return listenFailure(opts.Listen, err)
 	}
 
@@ -386,18 +465,44 @@ func generation(ctx context.Context, opts Options, at target, p *pipe.Pipe, port
 	// known only now, because the advertised name carries the adapter.
 	m.Serving(instance, ln.Addr().String())
 
+	// Closed when the interface tether is bound to is no longer there. The listener cannot say
+	// so itself: it goes on listening, on nothing.
+	replaced := make(chan struct{})
+	if opts.Interface != "" {
+		go func() {
+			for pause(gctx, maxRetry) == nil {
+				if interfaceReplaced(opts.Interface, at.iface) {
+					close(replaced)
+					return
+				}
+			}
+		}()
+	}
+
 	// A generation ends either because the device did, or because tether is shutting down.
 	// Shutdown does not wait for a device error: the copy goroutine is blocked in a read that
 	// only the port closing will end, and hold closes it the moment this returns.
+	rebind := false
 	select {
 	case err := <-served:
 		log.Printf("tether: the device stopped: %v", err)
+	case <-replaced:
+		log.Printf("tether: the network interface %q is gone, or is a new one by the same name", opts.Interface)
+		rebind = true
 	case <-ctx.Done():
 	}
 
 	endGeneration()
 	ln.Close()
 	<-accepting
+	if rebind {
+		// After the listener, so that no client is accepted with no port behind it (INV 2), and
+		// before the goodbye, so that the one there is does not wait half a second to be told
+		// (INV 3). The pipe has let go of this port before the next is opened, and the radio
+		// notices nothing: closing moves no line (INV 7).
+		_ = port.Close()
+		<-served
+	}
 	// Wait for the goodbye to be on the wire before anything could announce again, so a
 	// client is never told about a coordinator that has already gone.
 	<-withdrawn
@@ -473,9 +578,10 @@ func advertise(ctx context.Context, opts Options, name string, params family.Par
 		// The adapter the table recognised, which is half of what the derived name says.
 		// Empty when the table has no name for it, and the name then says less rather than
 		// guessing at one.
-		Device:  name,
-		Port:    tcp.Port,
-		Address: advertisedAddress(opts.AdvertiseAddress, tcp.IP),
+		Device:    name,
+		Port:      tcp.Port,
+		Address:   advertisedAddress(opts.AdvertiseAddress, tcp.IP),
+		Interface: opts.Interface,
 		// INV 8: the TXT says what tether actually opened the port with, never what it would
 		// have liked to.
 		Params: params,
@@ -491,7 +597,7 @@ func advertise(ctx context.Context, opts Options, name string, params family.Par
 	// preventing, self-inflicted.
 	//
 	// In the background, because browsing costs seconds and the advert must not wait for it.
-	go warnAboutNeighbours(ctx, advert.Instance())
+	go warnAboutNeighbours(ctx, advert.Instance(), opts.Interface)
 
 	go func() {
 		defer close(done)
@@ -557,8 +663,8 @@ func listenFailure(addr string, err error) error {
 // takes the first responder at every start and cannot be talked out of it. This is how an
 // operator finds out they are in the unsupported case, instead of watching a client attach to
 // the wrong radio and wondering which part is broken.
-func warnAboutNeighbours(ctx context.Context, self string) {
-	others := discovery.Neighbours(ctx, self)
+func warnAboutNeighbours(ctx context.Context, self, iface string) {
+	others := discovery.Neighbours(ctx, self, iface)
 	if len(others) == 0 {
 		return
 	}

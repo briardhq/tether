@@ -111,6 +111,10 @@ func TestABadConfigIsRefusedAtStartup(t *testing.T) {
 		{what: "a family that is not one", body: `{"radio": "zigbee"}`, says: "zigbee"},
 		{what: "an address with no port", body: `{"listen": "nuc"}`, says: "listen"},
 		{what: "a port that is not a number", body: `{"listen": ":six"}`, says: "listen"},
+		// An interface and an address are two answers to one question.
+		{what: "an interface beside an address", body: `{"interface": "eth0", "listen": "192.168.1.5:6638"}`, says: "interface"},
+		{what: "an interface beside loopback", body: `{"interface": "eth0", "listen": "[::1]:6638"}`, says: "interface"},
+		{what: "an interface beside a host name", body: `{"interface": "eth0", "listen": "nuc:6638"}`, says: "interface"},
 		{what: "a negative baud", body: `{"baud": -1}`, says: "baud"},
 		// An address is an IP here, never a name to resolve later on some other machine, and
 		// never host:port — the port is listen's.
@@ -257,5 +261,27 @@ func TestAdvertiseDefaultsOnAndCanBeTurnedOff(t *testing.T) {
 	// It is a boolean, and a string that looks like one is a mistake worth naming.
 	if _, err := loadOptions(write(t, `{"advertise": "false"}`), true); err == nil {
 		t.Error(`the config accepted "false" as a string`)
+	}
+}
+
+// The interface takes the port from listen, however the wildcard in front of it is written, and
+// is left alone — all interfaces — when nobody names one.
+func TestAnInterfaceGoesWithAPortAndNoAddress(t *testing.T) {
+	for _, tc := range []struct{ body, listen, iface string }{
+		{`{"interface": "eth0"}`, defaultListen, "eth0"},
+		{`{"interface": "eth0", "listen": ":6639"}`, ":6639", "eth0"},
+		{`{"interface": "eth0", "listen": "0.0.0.0:6639"}`, "0.0.0.0:6639", "eth0"},
+		{`{"interface": "eth0", "listen": "[::]:6639"}`, "[::]:6639", "eth0"},
+		{`{"listen": "192.168.1.5:6638"}`, "192.168.1.5:6638", ""},
+	} {
+		opts, err := loadOptions(write(t, tc.body), true)
+		if err != nil {
+			t.Errorf("%s: %v", tc.body, err)
+			continue
+		}
+		if opts.Listen != tc.listen || opts.Interface != tc.iface {
+			t.Errorf("%s: serves %q on interface %q, want %q on %q",
+				tc.body, opts.Listen, opts.Interface, tc.listen, tc.iface)
+		}
 	}
 }

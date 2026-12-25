@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brutella/dnssd"
+	"github.com/briardhq/dnssd"
 
 	"briard.io/tether/internal/family"
 )
@@ -251,13 +251,13 @@ func TestNeighboursSeesAnotherCoordinatorAndNotItself(t *testing.T) {
 	// two scans below leave behind. The advert's own goroutines are supposed to be there.
 	before := runtime.NumGoroutine()
 
-	found := Neighbours(ctx, "some-other-tether")
+	found := Neighbours(ctx, "some-other-tether", "")
 	if !slices.Contains(found, neighbour) {
 		t.Errorf("Neighbours did not see %q, which is on the wire: %v", neighbour, found)
 	}
 
 	// And a tether does not report itself, which would make every single-coordinator LAN warn.
-	if found = Neighbours(ctx, neighbour); slices.Contains(found, neighbour) {
+	if found = Neighbours(ctx, neighbour, ""); slices.Contains(found, neighbour) {
 		t.Errorf("Neighbours reported our own advert %q back to us: %v", neighbour, found)
 	}
 

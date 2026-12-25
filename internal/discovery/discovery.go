@@ -22,7 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/brutella/dnssd"
+	"github.com/briardhq/dnssd"
 
 	"briard.io/tether/internal/family"
 )
@@ -88,6 +88,10 @@ type Config struct {
 	// this only carries it.
 	Address net.IP
 
+	// Interface is the one network interface the advert goes out on, or empty for every one a
+	// client could be on.
+	Interface string
+
 	// Params are the parameters the device layer actually opened the port with — INV 8: the
 	// TXT record says what tether did, never what it would have liked to do.
 	Params family.Params
@@ -127,6 +131,10 @@ func New(cfg Config) (*Advert, error) {
 	if err != nil {
 		return nil, err
 	}
+	ifaces := registerOn()
+	if cfg.Interface != "" {
+		ifaces = []string{cfg.Interface}
+	}
 	service, err := dnssd.NewService(dnssd.Config{
 		Name:   instance,
 		Type:   serviceType,
@@ -134,7 +142,7 @@ func New(cfg Config) (*Advert, error) {
 		Host:   advertHost,
 		Port:   cfg.Port,
 		Text:   text(instance, cfg.Params),
-		Ifaces: registerOn(),
+		Ifaces: ifaces,
 		IPs:    fixedAddress(cfg.Address),
 	})
 	if err != nil {
@@ -410,7 +418,8 @@ func cancelOnly(parent context.Context) (context.Context, context.CancelFunc) {
 const ScanTime = 3 * time.Second
 
 // Neighbours browses for other coordinators advertising the service type we use, and returns
-// their instance names — ours excluded.
+// their instance names — ours excluded, and with iface set only those heard on that network
+// interface, because a coordinator our own clients cannot hear is no rival of ours.
 //
 // **It is a warning, not a check.** tether advertises whatever this finds: the operator learns
 // the true state of their LAN and decides what to do about it, because the alternative —
@@ -419,7 +428,7 @@ const ScanTime = 3 * time.Second
 //
 // Only our own service type is browsed. A vendor gateway on `_slzb-06._tcp` is a separate
 // discovery path in ZHA and not a rival for zigbee2mqtt's `findOne`, which asks for one type.
-func Neighbours(ctx context.Context, self string) []string {
+func Neighbours(ctx context.Context, self, iface string) []string {
 	// A timer that *cancels*, rather than a deadline — see cancelOnly, and note that
 	// context.WithTimeout here is what put two spinning goroutines in every tether that
 	// advertises.
@@ -432,7 +441,7 @@ func Neighbours(ctx context.Context, self string) []string {
 	// The error is deliberately dropped: a LAN we cannot browse is not a reason to say
 	// anything, and certainly not a reason to hold up an advert.
 	_ = dnssd.LookupType(ctx, serviceType+"."+domain+".", func(e dnssd.BrowseEntry) {
-		if e.Name == self {
+		if e.Name == self || (iface != "" && e.IfaceName != iface) {
 			return
 		}
 		mu.Lock()

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# The three tests that put a real advert on a real multicast group, run somewhere it is nobody's
+# The four tests that put a real advert on a real multicast group, run somewhere it is nobody's
 # business but ours.
 #
 #   internal/discovery  TestAdvertReachesTheWireAndIsWithdrawn
 #   internal/discovery  TestNeighboursSeesAnotherCoordinatorAndNotItself
+#   internal/discovery  TestAnAdvertKeepsToItsInterface (Linux; it makes a second segment, so only in the namespace)
 #   cmd/briard-tether   TestTheAdvertLeadsAClientToTheRadio
 #
 # ⚠️ **Why they are not in `go test ./...`.** The last one publishes
@@ -38,7 +39,7 @@ if [ "${TETHER_WIRE_HOST_NETWORK:-}" = "1" ]; then
     echo "⚠️  TETHER_WIRE_HOST_NETWORK=1: announcing on this machine's own network, not a"
     echo "    namespace. Correct only where nothing else is listening for a coordinator."
     export TETHER_WIRE_TESTS=1
-    exec go test -count=1 -run 'TestAdvertReachesTheWireAndIsWithdrawn|TestNeighboursSeesAnotherCoordinatorAndNotItself|TestTheAdvertLeadsAClientToTheRadio' \
+    exec go test -count=1 -run 'TestAdvertReachesTheWireAndIsWithdrawn|TestNeighboursSeesAnotherCoordinatorAndNotItself|TestAnAdvertKeepsToItsInterface|TestTheAdvertLeadsAClientToTheRadio' \
         ./internal/discovery ./cmd/briard-tether "$@"
 fi
 
@@ -79,5 +80,5 @@ export TETHER_WIRE_TESTS=1
 echo "── the wire tests, on a segment with nothing else on it ──"
 ip -brief addr show | sed 's/^/  /'
 echo
-exec go test -count=1 -run 'TestAdvertReachesTheWireAndIsWithdrawn|TestNeighboursSeesAnotherCoordinatorAndNotItself|TestTheAdvertLeadsAClientToTheRadio' \
+exec go test -count=1 -run 'TestAdvertReachesTheWireAndIsWithdrawn|TestNeighboursSeesAnotherCoordinatorAndNotItself|TestAnAdvertKeepsToItsInterface|TestTheAdvertLeadsAClientToTheRadio' \
     ./internal/discovery ./cmd/briard-tether "$@"

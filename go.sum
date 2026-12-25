@@ -1,7 +1,7 @@
+github.com/briardhq/dnssd v1.2.14-briard.1 h1:ZRTMh9I9Qif/TklgXyxexj74ahUBqkJv9ENVyig6e78=
+github.com/briardhq/dnssd v1.2.14-briard.1/go.mod h1:PsUtktwkUgydNceiVIi8rQEJpZucdcT7KqwoY4beaa4=
 github.com/briardhq/go-serial v1.8.0-briard.1 h1:tmHmw3A5gPLQmvaVPykNJ40Pdxomqyzu+7LkbcA2S1k=
 github.com/briardhq/go-serial v1.8.0-briard.1/go.mod h1:wCx9cYanFGHY3gRlLfGj+lz/BEPgUEJv3wquUocRdS8=
-github.com/brutella/dnssd v1.2.14 h1:qLpTnRTm5peo2jA30hqMIbCuWn8x3sFg3e9o9ODOobw=
-github.com/brutella/dnssd v1.2.14/go.mod h1:tG4GE8orv6+irE5rdsNgb6MJSxm6cyMUKdC5jmD22gk=
 github.com/miekg/dns v1.1.61 h1:nLxbwF3XxhwVSm8g9Dghm9MHPaUZuqhPiGL+675ZmEs=
 github.com/miekg/dns v1.1.61/go.mod h1:mnAarhS3nWaW+NVP2wTkYVIZyHNJ098SJZUki3eykwQ=
 github.com/vishvananda/netlink v1.2.1-beta.2 h1:Llsql0lnQEbHj0I1OuKyp8otXp0r3q0mPkuhwHfStVs=

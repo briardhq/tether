@@ -20,7 +20,7 @@ func rig(t *testing.T) (addr string, dev net.Conn, runErr <-chan error) {
 	t.Helper()
 	ours, theirs := net.Pipe()
 
-	ln, err := Listen("127.0.0.1:0")
+	ln, err := Listen("127.0.0.1:0", "")
 	if err != nil {
 		t.Fatalf("Listen: %v", err)
 	}

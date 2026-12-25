@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brutella/dnssd"
+	"github.com/briardhq/dnssd"
 	"golang.org/x/sys/unix"
 
 	"briard.io/tether/internal/family"

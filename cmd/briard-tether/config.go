@@ -39,6 +39,13 @@ type config struct {
 	// Listen is the TCP address for clients, host:port. Absent means defaultListen.
 	Listen string `json:"listen,omitempty"`
 
+	// Interface is the one network interface tether serves and advertises on, by the name the
+	// system gives it. Absent means all of them. It is a name rather than an address because
+	// the name is the part that stays: an address is handed out, renumbered, and at boot often
+	// not there yet, and tether waits for the interface the way it waits for the adapter. The
+	// port stays listen's, which may not also name an address.
+	Interface string `json:"interface,omitempty"`
+
 	// Radio names the family instead of reading it off the adapter, which is the way out of a
 	// stick the table does not carry and of a stick that has been reflashed into another
 	// family. It overrides the parameters, never the identity — tether still reads the
@@ -187,6 +194,16 @@ func (c config) options(opts Options) (Options, error) {
 			return Options{}, fmt.Errorf("listen: %w", err)
 		}
 		opts.Listen = c.Listen
+	}
+	if c.Interface != "" {
+		// Two answers to "where": the address may belong to another interface, now or after
+		// the next renumbering, and the listener would then accept nobody and say nothing.
+		host, _, _ := net.SplitHostPort(opts.Listen) // checked above, or the default
+		if ip := net.ParseIP(host); host != "" && (ip == nil || !ip.IsUnspecified()) {
+			return Options{}, fmt.Errorf("interface: it cannot be combined with the address in "+
+				"listen %q; write only the port there, as \":6638\"", opts.Listen)
+		}
+		opts.Interface = c.Interface
 	}
 	if c.Radio != "" {
 		if _, err := family.Defaults(family.Radio(c.Radio)); err != nil {

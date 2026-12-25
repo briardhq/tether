@@ -284,15 +284,15 @@ func (p *Pipe) Serve(dev io.ReadWriter) <-chan error {
 	// Buffered, so a caller that never reads the result costs a value rather than a goroutine.
 	failed := make(chan error, 1)
 	go func() {
-		defer func() {
-			// Nothing may write to a device we no longer hold: the next thing to happen to
-			// this one is a Close, and a client whose own reader has not noticed yet must be
-			// told so rather than handed a descriptor that is about to go.
-			p.mu.Lock()
-			p.dev = nil
-			p.mu.Unlock()
-		}()
-		failed <- p.copy(dev)
+		err := p.copy(dev)
+		// Nothing may write to a device we no longer hold: the next thing to happen to this one
+		// is a Close, and a client whose own reader has not noticed yet must be told so rather
+		// than handed a descriptor that is about to go. Let go of before the caller hears of
+		// it, because what the caller does next may be to Serve another.
+		p.mu.Lock()
+		p.dev = nil
+		p.mu.Unlock()
+		failed <- err
 	}()
 	return failed
 }
