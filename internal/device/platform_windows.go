@@ -458,8 +458,8 @@ func whyUnusable(n devNode) string {
 
 // unusableReport is the message a stranger with a new stick and a vanilla Windows actually meets:
 // nothing is wrong with the adapter, Windows simply has no driver for it yet and so gives it no
-// COM port at all. Spaced out over several lines because it is the one thing in a log that is
-// otherwise a line a minute, and because the reader is being asked to go and do something.
+// COM port at all. Spaced out over several lines, in a log that otherwise has one per event,
+// because the reader is being asked to go and do something.
 //
 // A *running* tether does not fetch a driver behind somebody's back — that is an install-time
 // action, and `briard-tether install` is where it happens. What a running tether owes instead is

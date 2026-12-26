@@ -84,10 +84,11 @@ const (
 	firstRetry = 250 * time.Millisecond
 	maxRetry   = 5 * time.Second
 
-	// quietFor is how long a failure stays out of the log after it has been said once. A
-	// dongle left unplugged over a weekend must not bury the lines around it, and the fact
-	// being repeated does not change.
-	quietFor = time.Minute
+	// quietFor is how long tether goes without what it needs before the log says so. At boot the
+	// adapter, its driver and the network all arrive after tether does, and each is an absence
+	// that resolves itself; what is still missing two minutes later is news. `status` has the
+	// reason from the first attempt.
+	quietFor = 2 * time.Minute
 )
 
 // retryDelay is how long to wait before attempt n, counting from 1.
@@ -397,7 +398,7 @@ func hold(ctx context.Context, opts Options, p *pipe.Pipe, m *management.Monitor
 // is a tether that needs a human to restart it after a dongle is plugged back in, and the whole
 // reason for detecting one is that nobody should have to.
 func open(ctx context.Context, opts Options, m *management.Monitor) (*device.Port, target, error) {
-	var lastLog time.Time
+	missing := outage{since: time.Now()}
 	for attempt := 1; ; attempt++ {
 		m.CountOpenAttempt()
 
@@ -419,11 +420,12 @@ func open(ctx context.Context, opts Options, m *management.Monitor) (*device.Por
 		}
 
 		// Recorded on every attempt and logged on few: the card is read on demand and must be
-		// current, the log is read in sequence and must stay legible through a long outage.
+		// current, the log is read in sequence and must stay legible on a machine that never
+		// gets an adapter at all.
 		m.NoDevice(err.Error())
-		if sayAgain(&lastLog) {
-			log.Printf("tether: %v; retrying — tether stays up, and starts serving the moment "+
-				"this resolves", err)
+		if missing.news(err.Error(), time.Now()) {
+			log.Printf("tether: %v; tether stays up and serves as soon as this resolves, and does "+
+				"not log it again", err)
 		}
 		if err := pause(ctx, retryDelay(attempt)); err != nil {
 			return nil, target{}, err
@@ -628,13 +630,23 @@ func pause(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// sayAgain rate-limits a repeating failure to one line per quietFor, and updates the stamp
-// when it says yes.
-func sayAgain(last *time.Time) bool {
-	if !last.IsZero() && time.Since(*last) < quietFor {
+// outage is one stretch without an adapter to serve, and what the log has been told about it.
+type outage struct {
+	since time.Time
+	said  map[string]bool
+}
+
+// news says whether reason belongs in the log now: nothing does for the first quietFor, and after
+// that each reason once. All of them are remembered rather than the last one, because two can
+// alternate from one attempt to the next.
+func (o *outage) news(reason string, now time.Time) bool {
+	if now.Sub(o.since) < quietFor || o.said[reason] {
 		return false
 	}
-	*last = time.Now()
+	if o.said == nil {
+		o.said = make(map[string]bool)
+	}
+	o.said[reason] = true
 	return true
 }
 

@@ -192,7 +192,7 @@ func fetchDrivers(out io.Writer) string {
 		strings.Join(ids, ", "))
 	if err := device.InstallDrivers(ids); err != nil {
 		fmt.Fprintf(out, "note        the driver did not install (%v)\n", err)
-		return "not installed — see the note above, and `briard-tether run` prints the manual steps"
+		return "not installed — see the note above, and `briard-tether status` has the manual steps"
 	}
 	return "installed for " + strings.Join(ids, ", ")
 }

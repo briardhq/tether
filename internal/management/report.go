@@ -368,7 +368,8 @@ func (m *Monitor) Card() Card {
 	}
 }
 
-// Run probes on one timer and logs the whole card on a slower one, until ctx ends.
+// Run probes on one timer and logs the whole card on a slower one, until ctx ends. With no
+// adapter it logs neither: that is said once, by whoever is looking for one.
 func (m *Monitor) Run(ctx context.Context, probeEvery, reportEvery time.Duration) {
 	probes := time.NewTicker(probeEvery)
 	defer probes.Stop()
@@ -387,7 +388,7 @@ func (m *Monitor) Run(ctx context.Context, probeEvery, reportEvery time.Duration
 			// when one is found, not when tether starts, and it can change under us if
 			// somebody swaps the dongle for a different family.
 			m.mu.Lock()
-			probeable := m.radio == family.ZNP
+			probeable, present := m.radio == family.ZNP, m.devicePresent
 			m.mu.Unlock()
 			if !probeable {
 				continue
@@ -399,13 +400,17 @@ func (m *Monitor) Run(ctx context.Context, probeEvery, reportEvery time.Duration
 				// something with a better claim to it. Silent on purpose: one line a minute
 				// saying "did not need to check" is noise in the log that matters.
 			case err != nil:
-				log.Printf("management: the radio did not answer: %v", err)
+				if present {
+					log.Printf("management: the radio did not answer: %v", err)
+				}
 			default:
 				log.Printf("management: the radio answered in %v (capabilities 0x%04x)",
 					result.RTT.Round(time.Microsecond), result.Capabilities)
 			}
 		case <-reports.C:
-			log.Printf("management: %s", m.Card().Summary())
+			if card := m.Card(); card.DevicePresent {
+				log.Printf("management: %s", card.Summary())
+			}
 		}
 	}
 }
@@ -423,16 +428,8 @@ func (c Card) Summary() string {
 	} else {
 		s += ", no client"
 	}
-	// Only when the device is missing, and in shouting case, for the same reason the resets
-	// below are: this is a line somebody greps for, and a permanent ", device present" would
-	// make the search useless.
-	if !c.DevicePresent {
-		s += fmt.Sprintf(", NO DEVICE after %d open attempts", c.OpenAttempts)
-		if c.DeviceAbsentReason != "" {
-			s += " — " + c.DeviceAbsentReason
-		}
-	}
-	// Only when nonzero, and shouting, for the same reason as NO DEVICE above.
+	// Only when nonzero, and in shouting case, for the same reason the resets below are: this is
+	// a line somebody greps for, and a permanent ", not suspended" would make the search useless.
 	if c.SuspendedMs != nil && *c.SuspendedMs > 0 {
 		s += fmt.Sprintf(", USB SUSPENDED %v WHILE HELD (last %v ago)",
 			time.Duration(*c.SuspendedMs)*time.Millisecond, c.Now.Sub(c.SuspendedAt).Round(time.Second))

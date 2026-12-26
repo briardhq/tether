@@ -189,3 +189,28 @@ func TestListenFailureSaysWhereToLook(t *testing.T) {
 		t.Errorf("the original error does not appear in the message: %v", err)
 	}
 }
+
+// What the log hears about an adapter that is not there, over an hour of asking every five
+// seconds: nothing while a boot may still be settling, then each reason once. A reason that comes
+// back is the same fact, which is what remembering only the last one would get wrong.
+func TestAnOutageIsNewsOnceAndNotAtOnce(t *testing.T) {
+	const none, denied = "no compatible adapter is attached", "permission denied"
+	start := time.Now()
+	missing := outage{since: start}
+	heard := map[string][]time.Duration{}
+	for at := time.Duration(0); at < time.Hour; at += maxRetry {
+		reason := none
+		if at >= 10*time.Minute && at%(10*time.Second) == 0 {
+			reason = denied
+		}
+		if missing.news(reason, start.Add(at)) {
+			heard[reason] = append(heard[reason], at)
+		}
+	}
+	if got := heard[none]; len(got) != 1 || got[0] != quietFor {
+		t.Errorf("%q was logged at %v, want once, at %v", none, got, quietFor)
+	}
+	if got := heard[denied]; len(got) != 1 || got[0] != 10*time.Minute {
+		t.Errorf("%q was logged at %v, want once, when it was new", denied, got)
+	}
+}

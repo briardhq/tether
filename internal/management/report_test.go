@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"path/filepath"
 	"strings"
@@ -328,4 +329,34 @@ func msOf(p *uint64) string {
 		return "absent"
 	}
 	return fmt.Sprintf("%d ms", *p)
+}
+
+// With no adapter the monitor has nothing to say, and must not say it on two timers: a tether on
+// a machine that never gets a stick runs for months. The radio is one the probe knows, since that
+// is the one it goes on asking after an unplug.
+func TestTheMonitorIsSilentWithoutAnAdapter(t *testing.T) {
+	logged := func(present bool) string {
+		var buf bytes.Buffer
+		out := log.Writer()
+		m := NewMonitor(pipe.New(nil), nil)
+		m.DeviceOpened(family.ZNP, nil, nil)
+		if !present {
+			m.NoDevice("no compatible adapter is attached")
+		}
+		log.SetOutput(&buf)
+		ctx, stop := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		defer stop()
+		m.Run(ctx, 10*time.Millisecond, 10*time.Millisecond)
+		log.SetOutput(out)
+		return buf.String()
+	}
+	if got := logged(false); got != "" {
+		t.Errorf("logged with no adapter:\n%s", got)
+	}
+	// The control: the same two timers do speak when there is one.
+	for _, want := range []string{"did not answer", "connects"} {
+		if got := logged(true); !strings.Contains(got, want) {
+			t.Errorf("%q is missing from the log with an adapter present:\n%s", want, got)
+		}
+	}
 }

@@ -368,6 +368,11 @@ udev can lock a sysfs attribute.
 exit means something else — a bad config, an address that will not bind. `Restart=on-failure` with
 a limit of five a minute leaves the unit failed and saying why.
 
+**A tether that cannot serve says so once.** It may run for months on a machine that never gets an
+adapter, so the log hears nothing for two minutes, which covers a boot settling, then each reason
+one time, and nothing more until it changes. The periodic report stops as well. The card has the
+reason from the first attempt, so `briard-tether status` is the place to ask.
+
 **The binary is static.** A plain `go build` on a machine with a C compiler links dynamically, so
 both builds set `CGO_ENABLED=0`: the nix package, and the release workflow that cross-builds
 `linux/amd64`, `linux/arm64`, `linux/armv7` and `windows/amd64` from a `v*` tag. CI and the
