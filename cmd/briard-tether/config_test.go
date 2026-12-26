@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -71,7 +72,8 @@ func TestConfigIsAppliedOverTheDefaults(t *testing.T) {
 		"radio": "ezsp",
 		"baud": 57600,
 		"instance": "the attic radio",
-		"advertise_address": "192.168.1.5"
+		"advertise_address": "192.168.1.5",
+		"allow": ["192.168.1.7", "10.44.182.0/24", "2001:db8::/64"]
 	}`)
 	opts, err := loadOptions(path, true)
 	if err != nil {
@@ -79,6 +81,9 @@ func TestConfigIsAppliedOverTheDefaults(t *testing.T) {
 	}
 	if opts.AdvertiseAddress != "192.168.1.5" {
 		t.Errorf("advertise_address = %q", opts.AdvertiseAddress)
+	}
+	if got := fmt.Sprint(opts.Allow); got != "[192.168.1.7/32 10.44.182.0/24 2001:db8::/64]" {
+		t.Errorf("allow = %s", got)
 	}
 	if opts.DevicePath != "/dev/serial/by-id/usb-ITead-if00-port0" {
 		t.Errorf("device = %q", opts.DevicePath)
@@ -115,6 +120,15 @@ func TestABadConfigIsRefusedAtStartup(t *testing.T) {
 		{what: "an interface beside an address", body: `{"interface": "eth0", "listen": "192.168.1.5:6638"}`, says: "interface"},
 		{what: "an interface beside loopback", body: `{"interface": "eth0", "listen": "[::1]:6638"}`, says: "interface"},
 		{what: "an interface beside a host name", body: `{"interface": "eth0", "listen": "nuc:6638"}`, says: "interface"},
+		// An allow list that admits nobody is a radio nobody can use, so every way of writing
+		// one is caught here.
+		{what: "an empty allow list", body: `{"allow": []}`, says: "allow"},
+		{what: "an allowed name", body: `{"allow": ["nuc.local"]}`, says: "nuc.local"},
+		{what: "an allowed address with a port", body: `{"allow": ["192.168.1.5:6638"]}`, says: "allow"},
+		{what: "a bad entry after a good one", body: `{"allow": ["192.168.1.5", ""]}`, says: "allow"},
+		{what: "an allowed address with a zone", body: `{"allow": ["fe80::1%eth0"]}`, says: "allow"},
+		{what: "an allowed IPv4 address in IPv6 form", body: `{"allow": ["::ffff:192.168.1.5"]}`, says: "allow"},
+		{what: "allow that is not a list", body: `{"allow": "192.168.1.5"}`, says: "allow"},
 		{what: "a negative baud", body: `{"baud": -1}`, says: "baud"},
 		// An address is an IP here, never a name to resolve later on some other machine, and
 		// never host:port — the port is listen's.

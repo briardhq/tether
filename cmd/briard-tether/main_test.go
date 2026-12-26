@@ -179,6 +179,27 @@ func TestRenderNamesContendersOnlyWhenThereIsAFight(t *testing.T) {
 	}
 }
 
+// The same rule for the refused line: nothing when nobody was refused, and otherwise the hosts
+// and the key, which are what the reader needs to let one in.
+func TestRenderNamesRefusedHostsOnlyWhenThereAreSome(t *testing.T) {
+	card := management.Card{StartedAt: time.Now().Add(-time.Minute), Now: time.Now(), RadioType: "znp"}
+
+	var none bytes.Buffer
+	render(&none, card)
+	if strings.Contains(none.String(), "refused") {
+		t.Errorf("a tether that refused nobody mentions it:\n%s", none.String())
+	}
+
+	card.Refused, card.RefusedHosts = 7, []string{"10.0.0.9"}
+	var some bytes.Buffer
+	render(&some, card)
+	for _, want := range []string{"refused", "7", "10.0.0.9", `"allow"`} {
+		if !strings.Contains(some.String(), want) {
+			t.Errorf("the refused line does not contain %q:\n%s", want, some.String())
+		}
+	}
+}
+
 // An unprobed radio and a failed probe must not read the same — that distinction is the reason
 // the field is a pointer rather than a zero value.
 func TestRenderDistinguishesUnprobedFromFailed(t *testing.T) {

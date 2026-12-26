@@ -74,6 +74,10 @@ type Pipe struct {
 	// A cumulative count cannot tell five takeovers in a month from five in half a minute, and
 	// only the second is a fault; this is what makes the difference readable.
 	recent []takeover
+	// refused counts the connections Refuse closed, and refusedHosts is who made them, in the
+	// order they first came.
+	refused      uint64
+	refusedHosts []string
 	// ex is the out-of-band exchange in flight, if any. It and cur are mutually exclusive:
 	ex *exchange
 }
@@ -82,6 +86,10 @@ type Pipe struct {
 // A minute is long enough that a client restarting slowly is still one story, and short enough
 // that a card read during a fight is describing the fight rather than last week.
 const contentionWindow = time.Minute
+
+// maxRefusedHosts bounds how many refused hosts are remembered, because who connects is not ours
+// to bound. Past it they are counted and no longer named.
+const maxRefusedHosts = 16
 
 // takeover is one client displacing another, recorded by *host* rather than by address.
 // The distinction is the whole feature: a client that reconnects arrives on a new ephemeral
@@ -158,6 +166,11 @@ type Stats struct {
 	// refusing, has a failure that says nothing at all.
 	RecentTakeovers uint64
 	Contenders      []string
+
+	// Refused is how many connections were closed because the config does not admit the caller,
+	// and RefusedHosts who made them, up to maxRefusedHosts.
+	Refused      uint64
+	RefusedHosts []string
 }
 
 // since turns a stored nanosecond stamp into a time, with zero meaning never.
@@ -183,6 +196,8 @@ func (p *Pipe) Stats() Stats {
 		LastEventAt:      p.lastEventAt,
 		LastDeviceByteAt: since(p.lastDeviceByteAt.Load()),
 		LastClientByteAt: since(p.lastClientByteAt.Load()),
+		Refused:          p.refused,
+		RefusedHosts:     slices.Clone(p.refusedHosts),
 	}
 	if p.cur != nil {
 		s.Client = p.cur.conn.RemoteAddr().String()
@@ -374,6 +389,29 @@ func (p *Pipe) Attach(conn net.Conn) {
 	p.mu.Unlock()
 
 	go p.fromClient(s)
+}
+
+// Refuse closes a connection from a host that may not have the radio, and records it. Whoever is
+// attached is not touched, and neither is the last event: a client that is refused comes back
+// every few seconds, and would bury the one thing the card says about the client that was served.
+//
+// Each host is logged once, for the same reason. The count goes on.
+func (p *Pipe) Refuse(conn net.Conn) {
+	host := hostOf(conn.RemoteAddr())
+	conn.Close()
+
+	p.mu.Lock()
+	p.refused++
+	first := len(p.refusedHosts) < maxRefusedHosts && !slices.Contains(p.refusedHosts, host)
+	if first {
+		p.refusedHosts = append(p.refusedHosts, host)
+	}
+	p.mu.Unlock()
+
+	if first {
+		log.Printf("pipe: refused %s, which is not in the config's \"allow\"; it is not logged "+
+			"again, and `briard-tether status` has the count", host)
+	}
 }
 
 // deliver hands what the device said to whoever is listening: the attached client, or an

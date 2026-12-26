@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
+	"slices"
 	"time"
 
 	"briard.io/tether/internal/pipe"
@@ -38,20 +40,41 @@ func Listen(addr, iface string) (net.Listener, error) {
 	return ln, nil
 }
 
-// Serve accepts connections and attaches each to the pipe, forever. It returns when the
-// listener stops accepting.
+// Serve accepts connections and attaches each to the pipe, forever. allow is the client
+// addresses it takes, and empty is everyone. It returns when the listener stops accepting.
 //
 // Accepting is a single goroutine on purpose: it serialises Attach, which is what lets
 // takeover be a simple close-then-wait rather than an arbitration problem (INV 4).
-func Serve(ln net.Listener, p *pipe.Pipe) error {
+func Serve(ln net.Listener, p *pipe.Pipe, allow []netip.Prefix) error {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
 			return fmt.Errorf("accepting on %s: %w", ln.Addr(), err)
 		}
+		// Before Attach, which is what closes the client there is: a caller that may not have
+		// the radio must not cost it to the one that does.
+		if !allowed(conn.RemoteAddr(), allow) {
+			p.Refuse(conn)
+			continue
+		}
 		tune(conn)
 		p.Attach(conn)
 	}
+}
+
+// allowed says whether a client at addr may have the radio.
+func allowed(addr net.Addr, allow []netip.Prefix) bool {
+	if len(allow) == 0 {
+		return true
+	}
+	tcp, ok := addr.(*net.TCPAddr)
+	if !ok {
+		return false
+	}
+	// A listener on every address sees an IPv4 client in IPv6 form, and a link-local one with the
+	// interface it came by. A prefix matches neither.
+	client := tcp.AddrPort().Addr().Unmap().WithZone("")
+	return slices.ContainsFunc(allow, func(p netip.Prefix) bool { return p.Contains(client) })
 }
 
 // tune applies the contracted socket options. Failures are logged rather than fatal: a

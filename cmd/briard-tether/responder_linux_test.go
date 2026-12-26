@@ -10,6 +10,7 @@ import (
 	"io"
 	"math/rand"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -497,6 +498,41 @@ func TestTwoClientsFightingAreNamedOnTheCard(t *testing.T) {
 	// The cumulative count keeps its old meaning; the new fields are about *now*.
 	if card.Takeovers != 2 {
 		t.Errorf("the card counted %d takeovers in total, want 2", card.Takeovers)
+	}
+}
+
+// The rule `allow` exists for, end to end: a caller that is not on the list is closed, and the
+// client that has the radio does not notice. Refused after the takeover instead of before it
+// would pass every other check here and still take the radio down each time.
+func TestARefusedCallerDoesNotCostTheClientTheRadio(t *testing.T) {
+	master, slave := newPTY(t)
+	newResponder(t, master, rule{request: []byte{0x01, 0xFF}, reply: []byte("PONG")})
+
+	opts := servingOptions(t, slave)
+	opts.Allow = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
+	stopServing(t, opts)
+
+	client := waitForClient(t, opts.Listen)
+	ask(t, client, []byte{0x01, 0xFF}, []byte("PONG"))
+
+	for i := 0; i < 3; i++ {
+		stranger := dialFrom(t, "127.0.0.2", opts.Listen)
+		stranger.SetReadDeadline(time.Now().Add(10 * time.Second))
+		if _, err := stranger.Read(make([]byte, 1)); err == nil {
+			t.Fatal("a caller that is not on the list was sent bytes")
+		} else if errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatal("a caller that is not on the list was left waiting rather than closed")
+		}
+		ask(t, client, []byte{0x01, 0xFF}, []byte("PONG"))
+	}
+
+	card := readCard(t, opts.StatusSocket)
+	if card.Refused != 3 || !slices.Equal(card.RefusedHosts, []string{"127.0.0.2"}) {
+		t.Errorf("the card has %d refused from %v, want 3 from 127.0.0.2", card.Refused, card.RefusedHosts)
+	}
+	if card.Connects != 1 || card.Takeovers != 0 {
+		t.Errorf("the refused caller was counted as a client: %d connects, %d takeovers",
+			card.Connects, card.Takeovers)
 	}
 }
 

@@ -1,9 +1,13 @@
 package pipe
 
 import (
+	"bytes"
+	"fmt"
 	"io"
+	"log"
 	"net"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -533,3 +537,50 @@ func TestAttachWaitsOutAnActLongerThanTheBackstop(t *testing.T) {
 		t.Errorf("the client was handed %d bytes of the act's reply: % x", n, buf[:n])
 	}
 }
+
+// A refused caller is counted every time and named once: it comes back every few seconds for as
+// long as it is configured, and neither the log nor the card may fill up with it.
+func TestARefusedHostIsCountedEveryTimeAndNamedOnce(t *testing.T) {
+	var logged bytes.Buffer
+	out := log.Writer()
+	log.SetOutput(&logged)
+
+	p := New(nil)
+	for i := 0; i < 5; i++ {
+		p.Refuse(from("10.0.0.9", 40000+i))
+	}
+	log.SetOutput(out) // before the buffer is read, since other goroutines log too
+
+	s := p.Stats()
+	if s.Refused != 5 || !slices.Equal(s.RefusedHosts, []string{"10.0.0.9"}) {
+		t.Errorf("five attempts from one host: %d from %v", s.Refused, s.RefusedHosts)
+	}
+	if got := strings.Count(logged.String(), "10.0.0.9"); got != 1 {
+		t.Errorf("one host was logged %d times:\n%s", got, logged.String())
+	}
+	if s.Connects != 0 || s.LastEvent != "" {
+		t.Errorf("a caller that never had the radio is on the card as a client: %+v", s)
+	}
+
+	for i := 0; i < 2*maxRefusedHosts; i++ {
+		p.Refuse(from(fmt.Sprintf("10.0.1.%d", i), 40000))
+	}
+	if s := p.Stats(); len(s.RefusedHosts) != maxRefusedHosts || s.Refused != 5+2*maxRefusedHosts {
+		t.Errorf("%d hosts remembered and %d counted, want %d and %d",
+			len(s.RefusedHosts), s.Refused, maxRefusedHosts, 5+2*maxRefusedHosts)
+	}
+}
+
+// from is a connection whose other end is host, which is all Refuse reads of it.
+func from(host string, port int) net.Conn {
+	conn, other := net.Pipe()
+	other.Close()
+	return remote{conn, &net.TCPAddr{IP: net.ParseIP(host), Port: port}}
+}
+
+type remote struct {
+	net.Conn
+	addr net.Addr
+}
+
+func (r remote) RemoteAddr() net.Addr { return r.addr }

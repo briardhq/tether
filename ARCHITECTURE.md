@@ -109,6 +109,8 @@ The guarantees. The code cites them by number; ★ marks the test-enforced ones.
    deserves the radio, so it makes the fight visible instead — takeovers are counted apart from
    disconnects, and the card names the contending **hosts** (not addresses, which change on every
    reconnect). A successor inherits nothing: the pipe holds no buffer.
+   A caller the config's `allow` does not admit is turned away before any of this and displaces
+   nobody.
 5. ★ **No lossy buffer.** Back-pressure the reader; never drop or overwrite a byte between a device
    and a client. **With no client attached there is no path**: the device is read and discarded, so
    a new client is never handed the tail of someone else's session, and the tty buffer never
@@ -284,7 +286,7 @@ going through tether, and a wrapper would couple tether to every flasher's relea
 service cannot be shadowed by a dotfile. No file is the normal install; tether logs which file it
 read, or that every default applies.
 
-Eight keys. Seven are *deployment wiring*; `advertise` is the one behavioural key, because the second
+Nine keys. Eight are *deployment wiring*; `advertise` is the one behavioural key, because the second
 coordinator on a LAN needs a way to stay quiet.
 
 | key | absent means | set it to |
@@ -292,6 +294,7 @@ coordinator on a LAN needs a way to stay quiet.
 | `device` | **find it** | pick between two adapters, or a stick the table does not carry |
 | `listen` | `:6638`, ZHA's legacy zeroconf port | move the port, or bind one address |
 | `interface` | all of them | serve and advertise on one network interface, by name, whatever address it holds |
+| `allow` | everyone | a list of the client addresses to accept, each an IP address or a prefix (`192.168.1.0/24`) |
 | `radio` | read it off the adapter | an unknown stick, or one reflashed into another family (radio type only; a known stick keeps its row's baud and flow control) |
 | `baud` | the family table's | a bench experiment |
 | `instance` | derive it | your own name for the coordinator |
@@ -316,6 +319,13 @@ connection that arrives elsewhere, which takes `CAP_NET_RAW` before kernel 5.7; 
 machine itself, whose own connections arrive on loopback. Windows cannot bind a listener to an
 interface, so there the key limits the advert only. It cannot be combined with an address in
 `listen`.
+
+**`allow` refuses by address, and is not authentication.** Any other caller is closed as it
+connects, before it can take the radio over, and the card counts it and names its host; the log
+names each host once. It keeps the radio from a second client that found the advert and was
+pointed at it. A machine that gives itself an address on the list gets in. The machine tether runs
+on is a client like any other, so `127.0.0.1` has to be listed to be let in. On Windows, where
+`interface` cannot limit the listener, this is the key that limits who connects.
 
 **Serving is a verb: `briard-tether run`.** A bare `briard-tether` prints help to stderr and exits
 1, so starting a radio forwarder — the one action with a side effect on somebody's house — is never

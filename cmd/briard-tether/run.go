@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"time"
@@ -39,6 +40,9 @@ type Options struct {
 	// Interface is the one network interface to serve and advertise on, by name. Empty is all
 	// of them.
 	Interface string
+
+	// Allow is the client addresses to accept. Empty is everyone.
+	Allow []netip.Prefix
 
 	// Radio names the family instead of asking the USB layer. Empty reads the adapter's
 	// descriptors, which is the normal case and the one that needs no configuration at all.
@@ -457,7 +461,7 @@ func generation(ctx context.Context, opts Options, at target, p *pipe.Pipe, port
 	defer endGeneration()
 
 	accepting := make(chan error, 1)
-	go func() { accepting <- server.Serve(ln, p) }()
+	go func() { accepting <- server.Serve(ln, p, opts.Allow) }()
 	instance, withdrawn := advertise(gctx, opts, adapterLabel(at), at.params, ln.Addr())
 
 	// What this tether is and where, on the card. It is how a second one on the same host is

@@ -32,7 +32,7 @@ func rig(t *testing.T) (addr string, dev net.Conn, runErr <-chan error) {
 	// the real program too.
 	served := p.Serve(ours)
 	go func() { errc <- <-served }()
-	go func() { errc <- Serve(ln, p) }()
+	go func() { errc <- Serve(ln, p, nil) }()
 
 	return ln.Addr().String(), theirs, errc
 }

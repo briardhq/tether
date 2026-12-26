@@ -68,6 +68,12 @@ type Card struct {
 	RecentTakeovers uint64   `json:"client_takeovers_recent,omitempty"`
 	Contenders      []string `json:"client_contenders,omitempty"`
 
+	// Refused and RefusedHosts are the connections closed because the config's `allow` does not
+	// admit the caller, and who made them. They never held the radio, so they are in none of the
+	// counts above.
+	Refused      uint64   `json:"client_refused,omitempty"`
+	RefusedHosts []string `json:"client_refused_hosts,omitempty"`
+
 	// LastDeviceByteAt and LastClientByteAt are what make the byte counts point-in-time. The
 	// counts alone say what has happened ever; these say whether it is still happening, which
 	// is the difference between "the radio is quiet" and "the radio stopped talking 40 minutes
@@ -344,6 +350,8 @@ func (m *Monitor) Card() Card {
 		Takeovers:          stats.Takeovers,
 		RecentTakeovers:    stats.RecentTakeovers,
 		Contenders:         stats.Contenders,
+		Refused:            stats.Refused,
+		RefusedHosts:       stats.RefusedHosts,
 		Disconnects:        stats.Disconnects,
 		LastEvent:          stats.LastEvent,
 		LastEventAt:        stats.LastEventAt,

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -45,6 +46,13 @@ type config struct {
 	// not there yet, and tether waits for the interface the way it waits for the adapter. The
 	// port stays listen's, which may not also name an address.
 	Interface string `json:"interface,omitempty"`
+
+	// Allow is the client addresses tether accepts, each an IP address or a prefix such as
+	// 192.168.1.0/24. Absent means everyone. It is by address and no more than that: it keeps
+	// the radio from a second client that found the advert and was pointed at it, not from a
+	// machine that gives itself an address on the list. The machine tether runs on is a client
+	// like any other, so 127.0.0.1 has to be listed to be let in.
+	Allow []string `json:"allow,omitempty"`
 
 	// Radio names the family instead of reading it off the adapter, which is the way out of a
 	// stick the table does not carry and of a stick that has been reflashed into another
@@ -205,6 +213,19 @@ func (c config) options(opts Options) (Options, error) {
 		}
 		opts.Interface = c.Interface
 	}
+	if c.Allow != nil {
+		if len(c.Allow) == 0 {
+			return Options{}, errors.New("allow: the list is empty, which would accept nobody; " +
+				"leave the key out to accept everyone")
+		}
+		for _, entry := range c.Allow {
+			prefix, err := parseAllow(entry)
+			if err != nil {
+				return Options{}, fmt.Errorf("allow: %w", err)
+			}
+			opts.Allow = append(opts.Allow, prefix)
+		}
+	}
 	if c.Radio != "" {
 		if _, err := family.Defaults(family.Radio(c.Radio)); err != nil {
 			return Options{}, fmt.Errorf("radio: %w", err)
@@ -232,6 +253,28 @@ func (c config) options(opts Options) (Options, error) {
 		opts.AdvertiseAddress = c.AdvertiseAddress
 	}
 	return opts, nil
+}
+
+// parseAllow reads one entry of allow: an address, which is that one client, or a prefix.
+//
+// Two spellings parse and then match nobody, so they are refused here rather than found out by a
+// client that cannot connect: an address with a zone, and an IPv4 address written as an IPv6 one.
+func parseAllow(entry string) (netip.Prefix, error) {
+	prefix, err := netip.ParsePrefix(entry)
+	if err != nil {
+		addr, addrErr := netip.ParseAddr(entry)
+		if addrErr != nil {
+			return netip.Prefix{}, fmt.Errorf("%q is not an IP address or a prefix such as 192.168.1.0/24", entry)
+		}
+		if addr.Zone() != "" {
+			return netip.Prefix{}, fmt.Errorf("%q names a network interface; write the address without it", entry)
+		}
+		prefix = netip.PrefixFrom(addr, addr.BitLen())
+	}
+	if prefix.Addr().Is4In6() {
+		return netip.Prefix{}, fmt.Errorf("%q is an IPv4 address in IPv6 form; write it as IPv4", entry)
+	}
+	return prefix, nil
 }
 
 // checkListen refuses an address that will not bind, at startup rather than at the first

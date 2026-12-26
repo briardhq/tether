@@ -274,6 +274,13 @@ func render(out io.Writer, card management.Card) {
 			"last minute; stop one of them\n",
 			strings.Join(card.Contenders, " and "), card.RecentTakeovers)
 	}
+	// Also only when there is something to say, and it names the hosts for the same reason: the
+	// reader is somebody whose client cannot connect, and this is the line that says it is the
+	// config and not the radio.
+	if card.Refused > 0 {
+		fmt.Fprintf(out, "refused     %d connections, from %s — not in the config's \"allow\"\n",
+			card.Refused, strings.Join(card.RefusedHosts, ", "))
+	}
 	// Whether the adapter is there at all comes before how it has been behaving: a card read
 	// during an outage — which is when one gets read — must not start by describing traffic.
 	if card.DevicePresent {
