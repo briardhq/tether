@@ -5,6 +5,7 @@ package device
 import (
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -63,6 +64,16 @@ func closeControl(fd int) {
 // KeepSystemAwake does nothing here. Idle sleep on Linux is a desktop session's policy, held off
 // through logind over D-Bus, and nothing in this program speaks D-Bus.
 func KeepSystemAwake() {}
+
+// SinceBoot is how long ago this machine started, and a very long time where it cannot be read:
+// the caller waits out a boot, and must not wait for ever.
+func SinceBoot() time.Duration {
+	var ts unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_BOOTTIME, &ts); err != nil {
+		return math.MaxInt64
+	}
+	return time.Duration(ts.Nano())
+}
 
 // disableAutosuspend stops the kernel powering the adapter down when it looks idle. A Zigbee
 // coordinator is idle for long stretches by design and must still answer instantly, so

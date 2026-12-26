@@ -190,21 +190,20 @@ func TestListenFailureSaysWhereToLook(t *testing.T) {
 	}
 }
 
-// What the log hears about an adapter that is not there, over an hour of asking every five
-// seconds: nothing while a boot may still be settling, then each reason once. A reason that comes
-// back is the same fact, which is what remembering only the last one would get wrong.
-func TestAnOutageIsNewsOnceAndNotAtOnce(t *testing.T) {
+// What the log hears about an adapter that is not there, over an hour from a boot of asking every
+// five seconds: nothing while the boot may still be settling, then each reason once. A reason that
+// comes back is the same fact, which is what remembering only the last one would get wrong.
+func TestAnAbsenceIsLoggedOnceAndNotDuringABoot(t *testing.T) {
 	const none, denied = "no compatible adapter is attached", "permission denied"
-	start := time.Now()
-	missing := outage{since: start}
+	said := reasons{}
 	heard := map[string][]time.Duration{}
-	for at := time.Duration(0); at < time.Hour; at += maxRetry {
+	for sinceBoot := time.Duration(0); sinceBoot < time.Hour; sinceBoot += maxRetry {
 		reason := none
-		if at >= 10*time.Minute && at%(10*time.Second) == 0 {
+		if sinceBoot >= 10*time.Minute && sinceBoot%(10*time.Second) == 0 {
 			reason = denied
 		}
-		if missing.news(reason, start.Add(at)) {
-			heard[reason] = append(heard[reason], at)
+		if said.news(reason, sinceBoot) {
+			heard[reason] = append(heard[reason], sinceBoot)
 		}
 	}
 	if got := heard[none]; len(got) != 1 || got[0] != quietFor {

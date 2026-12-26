@@ -379,9 +379,10 @@ exit means something else — a bad config, an address that will not bind. `Rest
 a limit of five a minute leaves the unit failed and saying why.
 
 **A tether that cannot serve says so once.** It may run for months on a machine that never gets an
-adapter, so the log hears nothing for two minutes, which covers a boot settling, then each reason
-one time, and nothing more until it changes. The periodic report stops as well. The card has the
-reason from the first attempt, so `briard-tether status` is the place to ask.
+adapter, so the log hears each reason one time and nothing more until it changes, and the periodic
+report stops as well. In the first two minutes after the machine booted it hears none of them,
+because the adapter and the network are still arriving. The card has the reason throughout, so
+`briard-tether status` is the place to ask.
 
 **The binary is static.** A plain `go build` on a machine with a C compiler links dynamically, so
 both builds set `CGO_ENABLED=0`: the nix package, and the release workflow that cross-builds

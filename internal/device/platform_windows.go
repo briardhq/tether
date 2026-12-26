@@ -99,6 +99,9 @@ func portAsleep(path string) (bool, error) {
 	return false, fmt.Errorf("no device holds %s", path)
 }
 
+// SinceBoot is how long ago this machine started.
+func SinceBoot() time.Duration { return windows.DurationSinceBoot() }
+
 // KeepSystemAwake asks Windows not to idle the machine into sleep for as long as this process
 // lives. A coordinator is idle for long stretches by design and must still answer at once, and
 // a host that sleeps takes the whole network with it — so serving one is the activity, whether

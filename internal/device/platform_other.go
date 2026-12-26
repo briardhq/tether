@@ -4,6 +4,7 @@ package device
 
 import (
 	"errors"
+	"math"
 	"time"
 
 	"briard.io/tether/internal/family"
@@ -26,6 +27,8 @@ func runtimeSuspended(path string) (time.Duration, error) { return 0, errors.Err
 func adviseUnstablePath(path string) {}
 
 func KeepSystemAwake() {}
+
+func SinceBoot() time.Duration { return math.MaxInt64 }
 
 // DescribeUSB has no portable form: identifying a USB adapter means reading descriptors, and
 // every platform keeps them somewhere of its own — a filesystem here, SetupAPI on Windows. So

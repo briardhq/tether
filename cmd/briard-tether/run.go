@@ -84,10 +84,10 @@ const (
 	firstRetry = 250 * time.Millisecond
 	maxRetry   = 5 * time.Second
 
-	// quietFor is how long tether goes without what it needs before the log says so. At boot the
-	// adapter, its driver and the network all arrive after tether does, and each is an absence
-	// that resolves itself; what is still missing two minutes later is news. `status` has the
-	// reason from the first attempt.
+	// quietFor is how long after the machine booted the log hears nothing about what tether is
+	// still waiting for. At boot the adapter, its driver and the network all arrive after tether
+	// does, and each is an absence that resolves itself. At any other time it is news at once.
+	// `status` has the reason throughout.
 	quietFor = 2 * time.Minute
 )
 
@@ -418,7 +418,7 @@ func hold(ctx context.Context, opts Options, p *pipe.Pipe, m *management.Monitor
 // alternative is a tether that needs a human to restart it after a dongle is plugged back in, and
 // the whole reason for detecting one is that nobody should have to.
 func open(ctx context.Context, opts Options, m *management.Monitor) (*device.Port, target, error) {
-	missing := outage{since: time.Now()}
+	said := reasons{}
 	for attempt := 1; ; attempt++ {
 		m.CountOpenAttempt()
 
@@ -446,7 +446,7 @@ func open(ctx context.Context, opts Options, m *management.Monitor) (*device.Por
 		// current, the log is read in sequence and must stay legible on a machine that never
 		// gets an adapter at all.
 		m.NoDevice(err.Error())
-		if missing.news(err.Error(), time.Now()) {
+		if said.news(err.Error(), device.SinceBoot()) {
 			log.Printf("tether: %v; tether stays up and serves as soon as this resolves, and does "+
 				"not log it again", err)
 		}
@@ -653,23 +653,17 @@ func pause(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// outage is one stretch without an adapter to serve, and what the log has been told about it.
-type outage struct {
-	since time.Time
-	said  map[string]bool
-}
+// reasons is what the log has been told about one stretch without an adapter to serve.
+type reasons map[string]bool
 
-// news says whether reason belongs in the log now: nothing does for the first quietFor, and after
-// that each reason once. All of them are remembered rather than the last one, because two can
-// alternate from one attempt to the next.
-func (o *outage) news(reason string, now time.Time) bool {
-	if now.Sub(o.since) < quietFor || o.said[reason] {
+// news says whether reason belongs in the log now: nothing does while the machine is booting, and
+// otherwise each reason once. All of them are remembered rather than the last one, because two
+// can alternate from one attempt to the next.
+func (r reasons) news(reason string, sinceBoot time.Duration) bool {
+	if sinceBoot < quietFor || r[reason] {
 		return false
 	}
-	if o.said == nil {
-		o.said = make(map[string]bool)
-	}
-	o.said[reason] = true
+	r[reason] = true
 	return true
 }
 
