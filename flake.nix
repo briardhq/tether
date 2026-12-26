@@ -74,6 +74,7 @@
           # which is the sort of difference that is found at 2am in a failing harness.
           common = {
             packages = with pkgs; [
+              bashInteractive # else stdenv's bash, built without readline, is first on PATH and breaks VS Code's terminal
               go
               gopls
               gotools # goimports, etc.
