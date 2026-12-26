@@ -348,7 +348,14 @@ func TestTheMonitorIsSilentWithoutAnAdapter(t *testing.T) {
 		defer stop()
 		m.Run(ctx, 10*time.Millisecond, 10*time.Millisecond)
 		log.SetOutput(out)
-		return buf.String()
+		// The logger is the process's, and a pipe from an earlier test may still be closing on it.
+		var own strings.Builder
+		for line := range strings.Lines(buf.String()) {
+			if !strings.Contains(line, " pipe: ") {
+				own.WriteString(line)
+			}
+		}
+		return own.String()
 	}
 	if got := logged(false); got != "" {
 		t.Errorf("logged with no adapter:\n%s", got)
