@@ -128,6 +128,11 @@ func install(out io.Writer) error {
 	}, 60); err != nil {
 		fmt.Fprintf(out, "note        the service was created but its restart policy was not set (%v)\n", err)
 	}
+	// Without this Windows restarts after a crash only, and tether ending with an error is not one:
+	// it reports that it stopped, and why.
+	if err := s.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
+		fmt.Fprintf(out, "note        the service is restarted after a crash but not after an error (%v)\n", err)
+	}
 
 	// Registered before the service starts, because the first thing it will try to do is log.
 	eventSource := true
