@@ -1,7 +1,6 @@
-# Pushing a `v*` tag publishes a GitHub Release: one static binary per platform, a SHA256SUMS
-# file and generated notes. Tag a commit on main, push the tag, and that is the whole procedure:
-#
-#   git tag v0.1.0 && git push origin v0.1.0
+# Pushing a `v*` tag makes a draft GitHub Release: one static binary per platform, a SHA256SUMS
+# file and generated notes. The maintainer publishes the draft, once the Windows binary in it has
+# been replaced by the same one code-signed: the signing login is not kept on GitHub.
 #
 # A tag with a hyphen (`v0.2.0-rc.1`) publishes as a pre-release, which `releases/latest` —
 # where the README sends people — skips.
@@ -36,8 +35,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write # create the release
-      id-token: write # sign the provenance attestation
-      attestations: write
     steps:
       - uses: actions/checkout@v5
 
@@ -89,6 +86,10 @@ jobs:
             done
             go version -m dist/briard-tether-linux-armv7 | grep -q "GOARM=7" \
               || { echo "::error::the armv7 build does not carry GOARM=7"; exit 1; }
+            for f in dist/*; do
+              go version -m "$f" | grep -q "vcs.modified=false" \
+                || { echo "::error::$f was built from a modified checkout"; exit 1; }
+            done
             echo "amd64 reports ${GITHUB_REF_NAME}; linux builds static; armv7 is GOARM=7"
           '
 
@@ -96,20 +97,11 @@ jobs:
         working-directory: dist
         run: sha256sum -- * > SHA256SUMS && cat SHA256SUMS
 
-      # Signed build provenance, checkable with
-      # `gh attestation verify <file> --repo briardhq/tether`. GitHub offers attestations to
-      # public repositories only (and private ones on Enterprise Cloud), so a private repo's
-      # practice release publishes without them rather than failing.
-      - uses: actions/attest-build-provenance@v2
-        if: ${{ !github.event.repository.private }}
-        with:
-          subject-path: dist/briard-tether-*
-
-      - name: Publish the release
+      - name: Draft the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           pre=()
           [[ "${GITHUB_REF_NAME}" == *-* ]] && pre=(--prerelease)
           gh release create "${GITHUB_REF_NAME}" dist/* \
-            --verify-tag --generate-notes --title "${GITHUB_REF_NAME}" "${pre[@]}"
+            --draft --verify-tag --generate-notes --title "${GITHUB_REF_NAME}" "${pre[@]}"

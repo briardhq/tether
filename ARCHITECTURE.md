@@ -391,6 +391,10 @@ release both check the ELF. The costs, the pure-Go DNS resolver and `os/user`, a
 binary wants anyway. The release stamps its version into the binary, and `briard-tether version`,
 the first log line and the report card all say which build is running.
 
+**The published Windows binary is code-signed,** with a timestamp, because Smart App Control runs
+nothing else that it does not already know. The signature is added to the binary the release
+workflow built, after it was built, and before the release is published.
+
 On Windows, `install` registers a service with the Service Control Manager, which is also the only
 way to stop a tether there from outside its own console. A running tether holds the machine out of
 idle sleep with a system-required power request, listed by `powercfg /requests`; a closed lid, the
