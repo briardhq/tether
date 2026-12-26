@@ -87,6 +87,8 @@ func TestAUserInstallWritesNothingUntilItIsConfirmed(t *testing.T) {
 	}
 }
 
+var otherUnit = regexp.MustCompile(`^/\S+:\d+: `)
+
 // The unit is generated, so nothing but systemd itself can say whether it is well-formed — a
 // misspelled directive is ignored by the parser and the service just quietly behaves
 // differently, which is the failure this whole repo exists to stop being possible.
@@ -96,6 +98,9 @@ func TestAUserInstallWritesNothingUntilItIsConfirmed(t *testing.T) {
 // [Service], ignoring.` and **exits 0**. Only a structural fault — no ExecStart at all — makes
 // it exit nonzero, and an unknown *group* passes silently too. A unit it is happy with produces
 // no output whatever, so "said nothing" is the check with something to bite on.
+//
+// Verifying loads the units ours depends on, and systemd says what it thinks of those too. Those
+// lines start with the other file's path and line number, and only those are left out.
 func TestSystemdAcceptsBothUnits(t *testing.T) {
 	analyze, err := exec.LookPath("systemd-analyze")
 	if err != nil {
@@ -121,7 +126,13 @@ func TestSystemdAcceptsBothUnits(t *testing.T) {
 			args = append(args, "--user")
 		}
 		out, err := exec.Command(analyze, append(args, path)...).CombinedOutput()
-		if err != nil || len(out) > 0 {
+		var said []string
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			if line != "" && (strings.HasPrefix(line, path) || !otherUnit.MatchString(line)) {
+				said = append(said, line)
+			}
+		}
+		if err != nil || len(said) > 0 {
 			t.Errorf("systemd has something to say about the %s unit (%v):\n%s\n%s",
 				scope.what, err, out, unitText(binary, scope.system))
 		}
