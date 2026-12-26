@@ -338,6 +338,26 @@ func usableInterface(name string) (int, error) {
 	return index, nil
 }
 
+// listenAddressMissing says why tether cannot serve on the address in listen yet, when it names
+// one this machine does not have. At boot that is ordinary, and trying it would end tether: a
+// failed bind is otherwise a mistake in the config or another program on the port, which waiting
+// does not mend.
+//
+// It asks with a UDP socket on any port, because the question is about the address and a TCP
+// listener would take a client with no device behind it (INV 2).
+func listenAddressMissing(listen string) error {
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil || host == "" {
+		return nil
+	}
+	conn, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
+	if err != nil {
+		return fmt.Errorf("this machine does not have the address in listen %q yet: %w", listen, err)
+	}
+	conn.Close()
+	return nil
+}
+
 // interfaceReplaced says whether the interface tether is bound to is gone, or is another one by
 // the same name. Not being able to tell is not a yes: acting on it closes a client. An interface
 // that only went down or lost its address is still the one the listener is bound to, and a
@@ -393,16 +413,19 @@ func hold(ctx context.Context, opts Options, p *pipe.Pipe, m *management.Monitor
 
 // open finds a device and opens it, retrying until it does. Every failure is worth retrying: no
 // adapter attached yet (the boot-order race), two attached and tether refusing to pick, one
-// still enumerating, another process that has not let go, a configured network interface that
-// something else has yet to make. Staying up through all of them is the point — the alternative
-// is a tether that needs a human to restart it after a dongle is plugged back in, and the whole
-// reason for detecting one is that nobody should have to.
+// still enumerating, another process that has not let go, a configured network interface or
+// address that something else has yet to make. Staying up through all of them is the point — the
+// alternative is a tether that needs a human to restart it after a dongle is plugged back in, and
+// the whole reason for detecting one is that nobody should have to.
 func open(ctx context.Context, opts Options, m *management.Monitor) (*device.Port, target, error) {
 	missing := outage{since: time.Now()}
 	for attempt := 1; ; attempt++ {
 		m.CountOpenAttempt()
 
 		index, err := usableInterface(opts.Interface)
+		if err == nil {
+			err = listenAddressMissing(opts.Listen)
+		}
 		var at target
 		if err == nil {
 			at, err = locate(opts)

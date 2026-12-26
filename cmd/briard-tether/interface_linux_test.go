@@ -67,3 +67,22 @@ func TestServeFollowsTheInterfaceItWasGiven(t *testing.T) {
 	}
 	carries(t, waitForClient(t, client), master, []byte{0x02, 0xFF, 0x00, 0x43})
 }
+
+// An address in `listen` that this machine does not have is waited for, like the adapter: at boot
+// it comes with the lease, after tether. Ending on it instead leaves a tether that nothing starts
+// again. 192.0.2.0/24 is reserved for documentation, so no machine has it.
+func TestServeWaitsForTheAddressInListen(t *testing.T) {
+	_, slave := newPTY(t)
+	opts := servingOptions(t, slave)
+	opts.Listen = "192.0.2.1:6638"
+	stopServing(t, opts) // fails the test if serve ends by itself with an error
+
+	time.Sleep(2 * time.Second)
+	card := readCard(t, opts.StatusSocket)
+	if !strings.Contains(card.DeviceAbsentReason, "192.0.2.1") {
+		t.Errorf("the card does not name the address tether is waiting for: %q", card.DeviceAbsentReason)
+	}
+	if card.OpenAttempts < 3 {
+		t.Errorf("tried %d times in two seconds; it is not trying again", card.OpenAttempts)
+	}
+}

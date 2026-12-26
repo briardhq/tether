@@ -102,6 +102,8 @@ type Config struct {
 // on a malformed config before anything has been said to the LAN.
 type Advert struct {
 	service dnssd.Service
+	// iface is the one interface the config named, or empty.
+	iface string
 }
 
 // New builds the advert. It validates and derives; it sends nothing and opens nothing.
@@ -131,10 +133,6 @@ func New(cfg Config) (*Advert, error) {
 	if err != nil {
 		return nil, err
 	}
-	ifaces := registerOn()
-	if cfg.Interface != "" {
-		ifaces = []string{cfg.Interface}
-	}
 	service, err := dnssd.NewService(dnssd.Config{
 		Name:   instance,
 		Type:   serviceType,
@@ -142,7 +140,6 @@ func New(cfg Config) (*Advert, error) {
 		Host:   advertHost,
 		Port:   cfg.Port,
 		Text:   text(instance, cfg.Params),
-		Ifaces: ifaces,
 		IPs:    fixedAddress(cfg.Address),
 	})
 	if err != nil {
@@ -163,7 +160,7 @@ func New(cfg Config) (*Advert, error) {
 			"a clashing service, and would publish %q instead. Choose a name that does not end "+
 			"in a short bracketed suffix", instance, service.Name)
 	}
-	return &Advert{service: service}, nil
+	return &Advert{service: service, iface: cfg.Interface}, nil
 }
 
 // Instance is the identity this advert carries: the name a ZHA user reads off the discovery
@@ -183,16 +180,29 @@ func (a *Advert) Instance() string { return a.service.Name }
 // An error here is not fatal to tether and callers must not treat it as such: discovery is how
 // a client is spared typing an address, and `socket://host:port` must always work without it.
 func (a *Advert) Run(ctx context.Context) error {
+	if libraryFollowsNetwork {
+		return a.announce(ctx)
+	}
+	return keepCurrent(ctx, networkPoll, func() map[string]bool { return dialable(a.iface) }, a.announce)
+}
+
+// announce is one round of Run: a responder on the interfaces the machine has now.
+func (a *Advert) announce(ctx context.Context) error {
 	// ⚠️ Cancelled, never expired — see cancelOnly. An advert whose context ends by deadline
 	// leaves the library's reader goroutines spinning for the life of the process.
 	ctx, stop := cancelOnly(ctx)
 	defer stop()
 
+	service := a.service
+	service.Ifaces = registerOn()
+	if a.iface != "" {
+		service.Ifaces = []string{a.iface}
+	}
 	responder, err := dnssd.NewResponder()
 	if err != nil {
 		return fmt.Errorf("opening an mDNS responder: %w", err)
 	}
-	if _, err := responder.Add(a.service); err != nil {
+	if _, err := responder.Add(service); err != nil {
 		return fmt.Errorf("registering %q: %w", a.service.ServiceInstanceName(), err)
 	}
 	log.Printf("discovery: advertising %s on port %d as %v",

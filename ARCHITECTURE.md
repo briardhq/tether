@@ -192,6 +192,12 @@ refused rather than silently altered.
 specific one; else each interface announces its own, which is what follows a NIC coming up later.
 **Never loopback** — off Linux, tether picks the interfaces itself to ensure it.
 
+**The advert follows the machine's addresses.** On Linux the mDNS library announces again on every
+link change. Elsewhere it follows nothing, and an advert sent before the machine has a usable
+address reaches nobody and is never corrected, so there tether waits for the first one and
+advertises again when another appears, looking every five seconds. That is every Windows boot: the
+service is up before IPv4 is.
+
 **With `interface` set, the advert is on that interface and no other**: announced there, and
 answered there when a client asks. An answer on another network would be worse than none, because
 zigbee2mqtt takes the first responder and would leave with a coordinator it cannot reach.
@@ -319,6 +325,10 @@ connection that arrives elsewhere, which takes `CAP_NET_RAW` before kernel 5.7; 
 machine itself, whose own connections arrive on loopback. Windows cannot bind a listener to an
 interface, so there the key limits the advert only. It cannot be combined with an address in
 `listen`.
+
+**An address in `listen` is waited for too.** At boot it arrives with the lease, after tether, so
+one the machine does not have is an absence to wait out and not an error to stop on. A port that is
+taken still stops tether.
 
 **`allow` refuses by address, and is not authentication.** Any other caller is closed as it
 connects, before it can take the radio over, and the card counts it and names its host; the log

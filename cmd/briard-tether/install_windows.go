@@ -110,10 +110,6 @@ func install(out io.Writer) error {
 		Description:      serviceDescription,
 		StartType:        mgr.StartAutomatic,
 		ServiceStartName: serviceAccount,
-		// Delayed so the network stack and USB enumeration are up first. tether survives
-		// either way — it waits for an adapter and says so — but a service that spends its
-		// first minute reporting an absence that resolves itself is noise in the event log.
-		DelayedAutoStart: true,
 	}, "run")
 	if err != nil {
 		return fmt.Errorf("creating the %s service: %w", serviceName, err)
