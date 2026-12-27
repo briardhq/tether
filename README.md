@@ -70,6 +70,8 @@ knows nothing about Zigbee. tether is built for this one job:
 That's it. tether is now a service that starts at boot, finds your dongle, and advertises it on
 your network. There is nothing to configure.
 
+To update tether, download the new file and run `install` again.
+
 To check on it, run the same file with `status`, the same way you ran `install`
 (`sudo ./briard-tether-linux-amd64 status`). To remove it, use `uninstall` the same way.
 

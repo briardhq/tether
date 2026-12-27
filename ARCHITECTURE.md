@@ -360,6 +360,12 @@ the tty group is read off the host (`dialout` on Debian, Ubuntu, Fedora and NixO
 or whatever owns an attached adapter), and the udev rule is derived from the family table.
 `uninstall` removes the unit, the enable link, the running service and the udev rule.
 
+**Installing again is how a tether is updated, and is safe to repeat.** If the running service is
+already this binary, installed as `install` would, it is left running and the client keeps its
+radio. If it is another build, stopped, or registered differently, it is replaced and restarted.
+Builds are told apart by their bytes: on Linux those of the running process, because the file on
+disk can be newer than what is serving. The config plays no part; a change to it wants a restart.
+
 **The scope is who is asking.** `sudo briard-tether install` is the machine's service; without
 `sudo` it is a `systemd --user` service. The user install is lesser — it needs the tty group,
 cannot arm the autosuspend guard, and starts at login unless lingering is enabled — so it says so

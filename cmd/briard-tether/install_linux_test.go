@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -83,6 +84,68 @@ func TestAUserInstallWritesNothingUntilItIsConfirmed(t *testing.T) {
 	for _, want := range []string{"tty group", "autosuspend", "at boot", "sudo briard-tether install"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("the confirmation does not mention %q:\n%s", want, out.String())
+		}
+	}
+}
+
+// What install does to a service that is already there: another build is restarted, because
+// starting a running service leaves the old one serving, and the same build is not touched,
+// because a restart costs a client its radio. systemctl is a stand-in that writes down what it was
+// asked; the running service is this test, whose image /proc has.
+func TestInstallRestartsAnotherBuildAndLeavesTheSameOneAlone(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("this is the user scope; as root it would install the machine's service")
+	}
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	asked, shown := filepath.Join(dir, "asked"), filepath.Join(dir, "shown")
+	fake := "#!/bin/sh\necho \"$*\" >> '" + asked + "'\ncase \"$*\" in *show*) cat '" + shown + "' ;; esac\n"
+	if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	other := exec.Command("sleep", "60")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer other.Process.Kill()
+	unit := filepath.Join(dir, "systemd", "user", unitName)
+
+	const enabled = "UnitFileState=enabled\n"
+	mine := "MainPID=" + strconv.Itoa(os.Getpid()) + "\n" + enabled
+	for _, c := range []struct {
+		what, shown string
+		before      func()
+		restarts    bool
+	}{
+		{what: "nothing installed", shown: "MainPID=0\nUnitFileState=\n", restarts: true},
+		{what: "this build running", shown: mine},
+		{what: "another build running", shown: "MainPID=" + strconv.Itoa(other.Process.Pid) + "\n" + enabled, restarts: true},
+		{what: "this build stopped", shown: "MainPID=0\n" + enabled, restarts: true},
+		{what: "this build not enabled", shown: strings.Replace(mine, "=enabled", "=disabled", 1), restarts: true},
+		{what: "an older unit", shown: mine, restarts: true, before: func() {
+			if err := os.WriteFile(unit, []byte("[Unit]\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		os.Remove(asked)
+		if err := os.WriteFile(shown, []byte(c.shown), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if c.before != nil {
+			c.before()
+		}
+		var out, errOut bytes.Buffer
+		if code := installVerb(&out, &errOut, strings.NewReader("y\n"), nil); code != 0 {
+			t.Fatalf("%s: install exited %d: %s", c.what, code, errOut.String())
+		}
+		b, _ := os.ReadFile(asked)
+		if got := strings.Contains(string(b), "restart "+unitName); got != c.restarts {
+			t.Errorf("%s: restarted=%v, want %v; systemctl was asked:\n%s", c.what, got, c.restarts, b)
+		}
+		if got := strings.Contains(out.String(), "unchanged"); got == c.restarts {
+			t.Errorf("%s: said unchanged=%v:\n%s", c.what, got, out.String())
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -85,13 +86,25 @@ func install(out io.Writer) error {
 	}
 	defer m.Disconnect()
 
-	// An existing service is replaced rather than refused, and without asking — the same as the
-	// Linux half, and for the same reason. Reinstalling is how somebody updates the binary, it
-	// is idempotent, and a prompt here is the kind that trains the yes-reflex that makes the
+	// An existing service of another build is replaced rather than refused, and without asking —
+	// the same as the Linux half, and for the same reason. Reinstalling is how somebody updates
+	// the binary, it is idempotent, and a prompt here is the kind that trains the yes-reflex that makes the
 	// prompts worth having elsewhere. The report says "replaced" so it is not silent.
 	replaced := false
 	if s, err := m.OpenService(serviceName); err == nil {
+		same := alreadyInstalled(s, source, binary)
 		s.Close()
+		if same {
+			// The service is left running, so no client loses its radio. The two steps that can
+			// still have something to do are done: a firewall that did not open last time, and the
+			// driver of an adapter plugged in since.
+			if !firewallOpened() {
+				openFirewall(out, binary)
+			}
+			fmt.Fprintf(out, "\n%-11s %s already runs this binary; it was not restarted\n%-11s %s\n\n",
+				"unchanged", serviceName, "driver", fetchDrivers(out))
+			return nil
+		}
 		replaced = true
 		if err := removeService(m); err != nil {
 			return err
@@ -156,6 +169,26 @@ func install(out io.Writer) error {
 
 	report(out, source, binary, copied, replaced, eventSource, opened, driver, serviceStatusText(status))
 	return nil
+}
+
+// alreadyInstalled reports whether the running service is this binary, registered as install would
+// register it. Windows does not let a running image be overwritten, so the file at binary is the
+// process's own. A service that is not running is never "already installed": starting it is
+// install's last step, so an install interrupted before that is done again whole.
+func alreadyInstalled(s *mgr.Service, source, binary string) bool {
+	status, err := s.Query()
+	if err != nil || status.State != svc.Running {
+		return false
+	}
+	c, err := s.Config()
+	return err == nil && c.StartType == mgr.StartAutomatic && !c.DelayedAutoStart &&
+		c.BinaryPathName == syscall.EscapeArg(binary)+" run" && sameBytes(source, binary)
+}
+
+// firewallOpened reports whether install's rule is there. netsh's exit code is the answer; what it
+// prints is in the machine's language.
+func firewallOpened() bool {
+	return exec.Command("netsh", "advfirewall", "firewall", "show", "rule", "name="+firewallRule).Run() == nil
 }
 
 // openFirewall lets clients reach this binary. The rule is per-program rather than per-port on

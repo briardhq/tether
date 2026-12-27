@@ -102,6 +102,14 @@ func install(out io.Writer, in io.Reader) error {
 		}
 	}
 	group, gid := ttyGroup()
+	unitPath := filepath.Join(dir, unitName)
+
+	// Before anything is written or asked: installing what already runs would cost a client its
+	// radio for nothing, and whoever runs this twice, or from a script, should not pay for that.
+	if alreadyInstalled(systemctl, binary, unitPath, system) {
+		fmt.Fprintf(out, "unchanged   %s already runs this binary; nothing was written and it was not restarted\n", unitName)
+		return nil
+	}
 
 	// The system service runs its own copy, under a directory only root can write. ⚠️ This is a
 	// privilege boundary and not tidiness: a unit whose ExecStart somebody else can replace lets
@@ -116,7 +124,6 @@ func install(out io.Writer, in io.Reader) error {
 		binary = installedPath()
 	}
 
-	unitPath := filepath.Join(dir, unitName)
 	if !system {
 		// **A user service is the lesser install, and the operator hears that before it is
 		// written, not after.** Somebody who types `briard-tether install` without sudo has
@@ -155,13 +162,59 @@ func install(out io.Writer, in io.Reader) error {
 	if err := ctl("daemon-reload"); err != nil {
 		return err
 	}
-	if err := ctl("enable", "--now", unitName); err != nil {
+	if err := ctl("enable", unitName); err != nil {
+		return err
+	}
+	// ⚠️ restart, and not enable --now: starting a service that already runs does nothing, so a new
+	// binary would be on disk while the old one goes on serving. A stopped service is started.
+	if err := ctl("restart", unitName); err != nil {
 		return fmt.Errorf("%w\nThe unit is written; `systemctl %sstatus %s` says why it would not start",
 			err, userFlag(system), unitName)
 	}
 
 	report(out, system, unitPath, source, binary, copied, replaced)
 	return nil
+}
+
+// alreadyInstalled reports whether the service that is running is this binary, under the unit and
+// the udev rule this binary would write, and enabled: an install would then change nothing.
+//
+// **The running process is what is compared,** through /proc/<pid>/exe, which reads the image it
+// was started from even once the file has been replaced. The file on disk can be the new one under
+// a process that is still the old one. A stopped service is never "already installed", so an
+// install that was interrupted before its last step, the restart, is done again whole.
+func alreadyInstalled(systemctl, source, unitPath string, system bool) bool {
+	args := []string{"show", "-p", "MainPID", "-p", "UnitFileState", unitName}
+	if !system {
+		args = append([]string{"--user"}, args...)
+	}
+	shown, err := exec.Command(systemctl, args...).Output()
+	if err != nil {
+		return false
+	}
+	props := map[string]string{}
+	for _, line := range strings.Split(string(shown), "\n") {
+		k, v, _ := strings.Cut(line, "=")
+		props[k] = v
+	}
+	if props["UnitFileState"] != "enabled" || props["MainPID"] == "" || props["MainPID"] == "0" ||
+		!sameBytes(source, "/proc/"+props["MainPID"]+"/exe") {
+		return false
+	}
+	binary := source
+	if system {
+		binary = installedPath()
+		if !sameBytes(source, binary) || !holds(udevRulePath, udevRuleText()) {
+			return false
+		}
+	}
+	return holds(unitPath, unitText(binary, system))
+}
+
+// holds reports whether the file at path has exactly this content.
+func holds(path, content string) bool {
+	b, err := os.ReadFile(path)
+	return err == nil && string(b) == content
 }
 
 // installedPath is where the system service's binary lives. ⚠️ Not wherever the file was when
@@ -245,9 +298,9 @@ func replaceable(binary string) string {
 // the install could not do for them. It is the first thing a stranger sees this tool say, so it
 // is a card and not a paragraph: what was written, what runs it, what is still missing.
 func report(out io.Writer, system bool, unitPath, source, binary string, copied, replaced bool) {
-	verb := "installed"
+	verb, started := "installed", "started  "
 	if replaced {
-		verb = "replaced "
+		verb, started = "replaced ", "restarted"
 	}
 	fmt.Fprintf(out, "%s   %s\n", verb, unitPath)
 	if copied {
@@ -282,7 +335,7 @@ func report(out io.Writer, system bool, unitPath, source, binary string, copied,
 	}
 
 	fmt.Fprintf(out, "card        %s\n", management.SocketDir())
-	fmt.Fprintf(out, "started     %s — `briard-tether status` reads it\n", unitName)
+	fmt.Fprintf(out, "%s   %s — `briard-tether status` reads it\n", started, unitName)
 	// The verb rather than the commands: undoing this by hand means a stop, a disable, a file
 	// and — as root — a udev rule, and three of those four are easy to forget.
 	if system {
